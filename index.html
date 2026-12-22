@@ -66,6 +66,7 @@ main{position:relative;z-index:1;max-width:1240px;margin:0 auto;padding:0 20px 1
 .save:hover{filter:brightness(.88)}
 .ask{font:italic 800 clamp(26px,3.6vw,40px)/1.08 Fraunces,Georgia,serif;margin:8px 0 24px;letter-spacing:-.02em}
 .crate{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:30px 22px;align-items:start}
+.sl.oculta{display:none}
 .sl{position:relative;padding-top:16px;cursor:pointer;--r:-1.2deg;transform:rotate(var(--r));transition:transform .2s}
 .sl:nth-child(even){--r:1deg}.sl:nth-child(3n){--r:-.4deg}
 .sl:hover{transform:rotate(0) translateY(-4px)}
@@ -136,7 +137,7 @@ main{position:relative;z-index:1;max-width:1240px;margin:0 auto;padding:0 20px 1
 <main id="app"></main>
 <script>
 /* ============ CONFIG ============ */
-const START_YEAR = 1940, END_YEAR = 2025, SEEK = 7, DUR = 10, KEY = 'sos_picks_v1', CK = 'sos_cache_v4';
+const START_YEAR = 1970, END_YEAR = 2025, SEEK = 7, DUR = 5, KEY = 'sos_picks_v1', CK = 'sos_cache_v5';
 /* Lista de músicas: "Artista~Título;Artista~Título" — edite à vontade */
 const RAW = {
 1940:"Tommy Dorsey~I'll Never Smile Again;Glenn Miller~In the Mood;Glenn Miller~Tuxedo Junction;Bing Crosby~When You Wish Upon a Star;Judy Garland~Over the Rainbow;Artie Shaw~Frenesi;Duke Ellington~Cotton Tail;Benny Goodman~Sing, Sing, Sing;Jimmy Dorsey~Amapola;Billie Holiday~Strange Fruit",
@@ -328,7 +329,7 @@ const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { c
 const YEARS = Array.from({ length: END_YEAR - START_YEAR + 1 }, (_, i) => START_YEAR + i);
 let picks = load(KEY + 'intl', load(KEY, {})), cache = load(CK, {});
 let dw = load(KEY + 'intl_dw', {}), champ = load(KEY + 'intl_ch', null), R = { kind: 'year' }, forceFin = false;
-const DECS = [1940, 1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020];
+const DECS = [1970, 1980, 1990, 2000, 2010, 2020];
 const decOf = y => Math.floor(y / 10) * 10;
 const candsOf = d => YEARS.filter(y => decOf(y) === d && picks[y]).map(y => ({ ...picks[y], y }));
 const savePicks = () => { persist(KEY + mode, picks); persist(KEY + mode + '_dw', dw); persist(KEY + mode + '_ch', champ); };
@@ -357,13 +358,70 @@ async function api(url) {
   catch (e) { return await jsonp(url); }
 }
 const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+const limpo = t => norm(String(t).replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/ - .*$/, ''));
+const mesmoArtista = (achado, a) => { const n = norm(achado), full = norm(a).replace(/^the /, ''); return n.includes(full) || full.split(' ').filter(w => w.length > 2 && w !== 'the' && w !== 'and').some(w => (' ' + n + ' ').includes(' ' + w + ' ')); };
 function bestMatch(results, s) {
-  const ta = norm(s.t), toks = norm(s.a).split(' ').filter(w => w.length > 2 && w !== 'the');
-  const ok = results.filter(r => r.previewUrl);
-  const both = ok.find(r => norm(r.trackName).includes(ta) && toks.some(w => norm(r.artistName).includes(w)));
-  const r = both || ok.find(r => norm(r.trackName).includes(ta));
+  const r = results.find(r => r.previewUrl && limpo(r.trackName) === limpo(s.t) && mesmoArtista(r.artistName, s.a) && !/karaoke|tribute|cover|made famous/i.test(r.trackName + ' ' + r.artistName + ' ' + (r.collectionName || '')));
   return r ? { t: r.trackName, a: r.artistName, img: r.artworkUrl100.replace('100x100bb', '600x600bb'), p: r.previewUrl } : false;
 }
+
+/* ---------- conferência do ano (MusicBrainz: 1º lançamento) ---------- */
+const MB = 'sos_mb_v1';
+let mbCache = load(MB, {}), mbUltima = 0;
+const chave = q => norm(q.a) + '~' + norm(q.t);
+async function anoOriginal(q) {
+  const k = chave(q);
+  if (k in mbCache) return mbCache[k];
+  const espera = mbUltima + 1100 - Date.now(); if (espera > 0) await sleep(espera); // limite de 1 consulta por segundo
+  mbUltima = Date.now();
+  try {
+    const lit = x => '"' + x.replace(/["\\]/g, ' ') + '"';
+    const r = await fetch('https://musicbrainz.org/ws/2/recording?fmt=json&limit=100&query=' + encodeURIComponent(`recording:${lit(q.t)} AND artist:${lit(q.a)}`));
+    if (!r.ok) return 0;
+    const anos = ((await r.json()).recordings || [])
+      .filter(x => limpo(x.title) === limpo(q.t) && (x['artist-credit'] || []).some(c => mesmoArtista(c.name, q.a)))
+      .map(x => parseInt(x['first-release-date'], 10)).filter(Boolean);
+    const v = anos.length ? Math.min(...anos) : 0;
+    mbCache[k] = v; persist(MB, mbCache); return v;
+  } catch (e) { return 0; }
+}
+/* músicas extras: faixas do ano, dos artistas que já estão na lista brasileira */
+async function* reservas(y) {
+  const artistas = shuffle([...new Set(Object.values(DS.br).flat().map(q => q.a))]);
+  const vistas = new Set((DATA[y] || []).map(chave));
+  for (let i = 0; i < artistas.length; i += 20) {
+    const grupo = artistas.slice(i, i + 20);
+    const espera = mbUltima + 1100 - Date.now(); if (espera > 0) await sleep(espera);
+    mbUltima = Date.now();
+    let recs = [];
+    try {
+      const busca = `firstreleasedate:[${y} TO ${y}-12-31] AND artist:(${grupo.map(a => '"' + a.replace(/["\\]/g, ' ') + '"').join(' OR ')})`;
+      const r = await fetch('https://musicbrainz.org/ws/2/recording?fmt=json&limit=100&query=' + encodeURIComponent(busca));
+      if (r.ok) recs = (await r.json()).recordings || [];
+    } catch (e) {}
+    const porArtista = {};
+    for (const x of shuffle(recs)) {
+      const a = grupo.find(g => (x['artist-credit'] || []).some(c => norm(c.name) === norm(g)));
+      if (!a || /ao vivo|live|remix|instrumental|playback/i.test(x.title + ' ' + (x.disambiguation || ''))) continue;
+      const q = { a, t: x.title };
+      if (vistas.has(chave(q)) || (porArtista[a] || 0) >= 1) continue; // 1 por artista em cada busca
+      vistas.add(chave(q)); porArtista[a] = 1;
+      yield q;
+    }
+  }
+}
+async function* candidatas(y, songs) {
+  yield* shuffle(songs);
+  if (mode !== 'br') return;
+  for await (const q of reservas(y)) { const r = await resolve(q); if (r) yield { ...r, q }; }
+}
+const listadaEm = (y, k) => (DATA[y] || []).some(q => chave(q) === k);
+async function anoConfere(q, y) {
+  const k = chave(q), v = await anoOriginal(q);
+  if (!v) return YEARS.find(a => listadaEm(a, k)) === y; // sem confirmação: só no 1º ano em que aparece na lista
+  return v === y || (v === y - 1 && !listadaEm(y - 1, k));
+}
+
 let itFails = 0;
 const isDz = x => !!(x && (x.dz || /dzcdn|deezer/.test(x.p || '')));
 async function viaITunes(s) {
@@ -403,7 +461,7 @@ async function resolve(s) {
 }
 async function loadYear(y) {
   const items = DATA[y] || [], out = []; let i = 0, fails = 0;
-  const worker = async () => { while (i < items.length) { const r = await resolve(items[i++]); if (r) out.push(r); else if (r === undefined) fails++; await sleep(120); } };
+  const worker = async () => { while (i < items.length) { const q = items[i++], r = await resolve(q); if (r) out.push({ ...r, q }); else if (r === undefined) fails++; await sleep(120); } };
   await Promise.all([worker(), worker(), worker()]);
   return { songs: out, fails, total: items.length };
 }
@@ -418,7 +476,8 @@ function setVol(v) {
   document.querySelectorAll('.mute').forEach(b => { b.textContent = volIcon(); });
 }
 document.addEventListener('input', e => { if (e.target.classList && e.target.classList.contains('volr')) setVol(e.target.value / 100); });
-function stop() { pt++; playing = false; A.pause(); idx = -1; mark(); }
+let filling = false, want = -1;
+function stop() { want = -1; pt++; playing = false; A.pause(); idx = -1; mark(); }
 let errRun = 0, startAt = SEEK, lastErr = '';
 function giveUp() {
   stop(); errRun = 0;
@@ -440,6 +499,8 @@ async function refresh(s) {
 }
 function playFrom(i) {
   if (!list.length) return;
+  want = -1;
+  if (i >= list.length && view === 'year' && filling) { want = i; pt++; playing = false; A.pause(); mark(); return toast('Conferindo a próxima música…'); }
   if (i >= list.length) { if (view === 'final') return stop(); i = 0; }
   if (i < 0) i = 0;
   const my = ++pt; idx = i; playing = true; const s = list[i]; let started = false;
@@ -462,6 +523,7 @@ function playFrom(i) {
   };
   A.onended = () => { if (my === pt) { clearTimeout(guard); playFrom(i + 1); } };
   if (list[i + 1]) P.src = list[i + 1].p;
+  document.querySelectorAll('.sl.oculta').forEach(c => { if (+c.dataset.i <= i) c.classList.remove('oculta'); }); // revela uma por vez
   deck(); mark();
 }
 function toggle() { if (playing) { playing = false; A.pause(); mark(); } else if (idx >= 0 && A.src) { playing = true; A.play().catch(() => {}); mark(); } else playFrom(0); }
@@ -496,14 +558,14 @@ function ruler() {
   const cell = y => { const p = picks[y], cur = view === 'year' && y === year;
     return `<button class="yc ${p ? 'done' : ''} ${cur ? 'cur' : ''}" data-y="${y}" title="${p ? esc(p.t) : y}" ${p ? `style="background-image:url(${p.img})"` : ''}><i>${String(y).slice(2)}</i></button>`; };
   let g = '';
-  for (let d = 1940; d <= 2020; d += 10) g += `<div class="dg"><span class="dl">${d}s</span><div class="ys">${YEARS.filter(y => y >= d && y < d + 10).map(cell).join('')}</div></div>`;
+  for (let d = 1970; d <= 2020; d += 10) g += `<div class="dg"><span class="dl">${d}s</span><div class="ys">${YEARS.filter(y => y >= d && y < d + 10).map(cell).join('')}</div></div>`;
   return `<div class="ruler">${g}</div>`;
 }
 const sleeve = (s, i, badge) => `<div class="sl" data-i="${i}"><div class="disc"></div><div class="cover"><img src="${s.img}" alt="Capa de ${esc(s.t)}" loading="lazy"><span class="n">${badge}</span><div class="eq"><s></s><s></s><s></s></div>${(view === 'year' || view === 'round') ? '<button class="sv" data-save title="Escolher como a melhor">🏆</button>' : ''}</div><b>${esc(s.t)}</b><small>${esc(s.a)}</small></div>`;
 
 function renderStart() {
   stop(); view = 'start'; setEra(1970); setTab('');
-  $('#app').innerHTML = `<section class="hero"><div><h1>A melhor música de cada ano.</h1><p>De 1940 até hoje, dez músicas de cada ano tocam uma de cada vez, 10 segundos cada. Você escolhe a melhor do ano, depois a melhor de cada década e, no fim, coroa a melhor música da história.</p><div class="startyear"><label for="sy">Começar em:</label><select id="sy" class="sy"><option value="">Continuar de onde parei</option>${YEARS.map(y => `<option value="${y}">${y}</option>`).join('')}</select></div><div class="row"><button class="cta" data-start="intl">🌎 Mundo</button><button class="cta alt" data-start="br">🇧🇷 Brasil</button></div></div><div class="vinyl spin"><div class="lab"></div><div class="hole"></div></div></section>`;
+  $('#app').innerHTML = `<section class="hero"><div><h1>A melhor música de cada ano.</h1><p>De 1970 até hoje, dez músicas de cada ano tocam uma de cada vez, 5 segundos cada. Você escolhe a melhor do ano, depois a melhor de cada década e, no fim, coroa a melhor música da história.</p><div class="startyear"><label for="sy">Começar em:</label><select id="sy" class="sy"><option value="">Continuar de onde parei</option>${YEARS.map(y => `<option value="${y}">${y}</option>`).join('')}</select></div><div class="row"><button class="cta" data-start="intl">🌎 Mundo</button><button class="cta alt" data-start="br">🇧🇷 Brasil</button></div></div><div class="vinyl spin"><div class="lab"></div><div class="hole"></div></div></section>`;
 }
 function enter(m, y) {
   stop(); mode = m; DATA = DS[m]; forceFin = false; year = START_YEAR; setTab(m);
@@ -528,10 +590,23 @@ async function goYear(y) {
     const t = $('#ttl'); if (t) t.textContent = '—'; const a = $('#art'); if (a) a.textContent = '';
     return;
   }
-  list = shuffle(r.songs).slice(0, 10);
-  $('#crate').innerHTML = list.map((s, i) => sleeve(s, i, i + 1)).join('');
-  playFrom(0);
+  list = []; filling = true; idx = -1;
+  $('#crate').innerHTML = '<div class="skl"></div>';
   if (y < END_YEAR) loadYear(y + 1);
+  for await (const song of candidatas(y, r.songs)) {
+    if (my !== token || view !== 'year') return;
+    const ok = await anoConfere(song.q, y);
+    if (my !== token || view !== 'year') return;
+    if (!ok) continue;
+    list.push(song);
+    const sk = $('#crate .skl'); if (sk) sk.remove();
+    $('#crate').insertAdjacentHTML('beforeend', sleeve(song, list.length - 1, list.length).replace('class="sl"', 'class="sl oculta"'));
+    if (list.length === 1 || want === list.length - 1) playFrom(list.length - 1);
+    if (list.length >= 10) break;
+  }
+  filling = false;
+  if (!list.length) { $('#crate').innerHTML = `<div class="err"><b>Nenhuma música de ${y} passou na conferência do ano.</b><div class="row" style="margin-top:16px"><button class="btn" data-act="skip">Próximo ano</button></div></div>`; $('#ttl').textContent = '—'; $('#art').textContent = ''; }
+  else if (want >= list.length) playFrom(0);
 }
 
 function renderRound(kind, d) {
@@ -545,7 +620,8 @@ function renderRound(kind, d) {
     cfg = { sm: 1, big: 'Final', em: 'Melhor de todos os tempos', small: `${list.length} campeãs de década`, ask: 'Qual é a melhor música da história?', btn: '🏆 Essa é a melhor da história' };
   }
   $('#app').innerHTML = shell({ ...cfg, sk: 1 });
-  $('#crate').innerHTML = list.map((s, i) => sleeve(s, i, "'" + String(s.y).slice(2))).join('');
+  $('#crate').innerHTML = list.map((s, i) => sleeve(s, i, "'" + String(s.y).slice(2)).replace('class="sl"', 'class="sl oculta"')).join('');
+  filling = false;
   playFrom(0);
 }
 
