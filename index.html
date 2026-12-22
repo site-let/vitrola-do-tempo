@@ -62,8 +62,8 @@ main{position:relative;z-index:1;max-width:1240px;margin:0 auto;padding:0 20px 1
 .tc{display:flex;justify-content:center;align-items:center;gap:12px}
 .tc button{width:44px;height:44px;border-radius:50%;background:var(--card);border:1px solid var(--line);font-size:16px}
 .tc #mainpp{width:56px;height:56px;background:var(--acc);color:var(--bg);font-size:20px;border:0}
-.save{margin-top:12px;width:100%;padding:13px;border-radius:14px;background:var(--ink);color:var(--bg);font-weight:800;font-size:16px;transition:filter .15s}
-.save:hover{filter:brightness(.88)}
+.save{margin-top:12px;width:100%;padding:11px;border-radius:14px;border:2px solid var(--line);font-weight:700;font-size:14px}
+.save:hover{border-color:var(--acc)}
 .ask{font:italic 800 clamp(26px,3.6vw,40px)/1.08 Fraunces,Georgia,serif;margin:8px 0 24px;letter-spacing:-.02em}
 .crate{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:30px 22px;align-items:stretch}
 .sl.oculta{display:none}
@@ -85,6 +85,9 @@ main{position:relative;z-index:1;max-width:1240px;margin:0 auto;padding:0 20px 1
 .sv:hover{filter:brightness(1.1)}
 .sl b{display:block;margin-top:10px;font-size:14px;line-height:1.25}
 .sl small{color:var(--mut);font-size:12px;margin-bottom:10px}
+.sl b,.sl small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;flex:none}
+.sl small{-webkit-line-clamp:1}
+@media(min-width:861px){.stage .crate{gap:22px;max-width:calc(5 * max(115px,(100vh - 430px) / 2) + 88px)}}
 .sl.chosen{transform:scale(1.08)}
 .sl.chosen .disc{transform:translateY(-16px) rotate(180deg)}
 .sl.chosen .cover{outline:4px solid var(--acc2);outline-offset:3px}
@@ -566,7 +569,7 @@ function toast(t) { const d = document.createElement('div'); d.className = 'toas
 
 /* ---------- views ---------- */
 const ruler = () => ''; // faixa de anos removida
-const sleeve = (s, i, badge) => `<div class="sl" data-i="${i}"><div class="disc"></div><div class="cover"><img src="${s.img}" alt="Capa de ${esc(s.t)}" loading="lazy"><span class="n">${badge}</span><div class="eq"><s></s><s></s><s></s></div></div><b>${esc(s.t)}</b><small>${esc(s.a)}</small>${(view === 'year' || view === 'round') ? '<button class="sv" data-save>Salvar</button>' : ''}</div>`;
+const sleeve = (s, i, badge) => `<div class="sl" data-i="${i}"><div class="disc"></div><div class="cover"><img src="${s.img}" alt="Capa de ${esc(s.t)}" loading="lazy"><span class="n">${badge}</span><div class="eq"><s></s><s></s><s></s></div></div><b title="${esc(s.t)}">${esc(s.t)}</b><small title="${esc(s.a)}">${esc(s.a)}</small>${(view === 'year' || view === 'round') ? '<button class="sv" data-save>Salvar</button>' : ''}</div>`;
 
 function renderStart() {
   stop(); view = 'start'; setEra(1970); setTab('');
@@ -578,7 +581,7 @@ function enter(m, y) {
   y ? goYear(y) : next();
 }
 function shell(c) {
-  return `${ruler()}<div class="stage"><aside class="deck"><div class="yearbig ${c.sm ? 'sm' : ''}"><em>${c.em}</em><b>${c.big}</b><small>${c.small}</small></div><div class="platter"><div class="vinyl" id="rec"><img id="lbl" alt=""><div class="hole"></div></div><div class="arm"></div></div><div class="np"><h2 id="ttl">Carregando…</h2><p id="art">buscando e conferindo as músicas</p></div><div class="prog"><u id="prog"></u></div><div class="ctlrow"><div class="tc"><button data-act="prev">⏮</button><button id="mainpp" data-act="pp">▶</button><button data-act="next">⏭</button></div><div class="vol"><button class="mute" data-act="mute" title="Mudo">${volIcon()}</button><input class="volr" type="range" min="0" max="100" value="${Math.round(vol * 100)}" aria-label="Volume"></div></div><button class="save" data-act="save">${c.btn}</button></aside><section><p class="ask">${c.ask}</p><div class="crate" id="crate">${'<div class="skl"></div>'.repeat(c.sk || 10)}</div></section></div>`;
+  return `${ruler()}<div class="stage"><aside class="deck"><div class="yearbig ${c.sm ? 'sm' : ''}"><em>${c.em}</em><b>${c.big}</b><small>${c.small}</small></div><div class="platter"><div class="vinyl" id="rec"><img id="lbl" alt=""><div class="hole"></div></div><div class="arm"></div></div><div class="np"><h2 id="ttl">Carregando…</h2><p id="art">buscando e conferindo as músicas</p></div><div class="prog"><u id="prog"></u></div><div class="ctlrow"><div class="tc"><button data-act="prev">⏮</button><button id="mainpp" data-act="pp">▶</button><button data-act="next">⏭</button></div><div class="vol"><button class="mute" data-act="mute" title="Mudo">${volIcon()}</button><input class="volr" type="range" min="0" max="100" value="${Math.round(vol * 100)}" aria-label="Volume"></div></div><button class="save" data-act="reset">↺ Recomeçar do zero</button></aside><section><p class="ask">${c.ask}</p><div class="crate" id="crate">${'<div class="skl"></div>'.repeat(c.sk || 10)}</div></section></div>`;
 }
 
 /* confere um ano uma vez só; o próximo é preparado enquanto o atual toca */
@@ -690,11 +693,16 @@ function renderFinal() {
   body += '</div>';
   setEra(list[list.length - 1].y);
   const ban = champ ? `<div class="ban"><img src="${champ.img}" alt=""><div><small>🏆 Melhor música da história</small><b>${esc(champ.t)}</b><small>${esc(champ.a)} · ${champ.y}</small></div></div>` : '';
-  $('#app').innerHTML = `${ruler()}<h1 class="ask" style="margin-top:14px">Hall da fama ${mode === 'br' ? '🇧🇷' : '🌎'}</h1>${ban}<div class="acts"><button class="btn" id="fin">🏆 ${champ ? 'Ver a campeã' : 'Ir para o x1'}</button><button class="btn alt" id="pl">▶ Tocar tudo</button><button class="btn alt" id="cp">Copiar lista</button><button class="btn alt" id="rs">Recomeçar</button></div>${body}<div class="mini"><img id="mimg" alt=""><div><b id="mttl">Hall da fama</b><small id="mart">toque numa capa</small></div><div class="vol"><button class="mute" data-act="mute" title="Mudo">${volIcon()}</button><input class="volr" type="range" min="0" max="100" value="${Math.round(vol * 100)}" aria-label="Volume"></div><button id="mainpp" data-act="pp">▶</button><button data-act="next">⏭</button></div>`;
+  $('#app').innerHTML = `${ruler()}<h1 class="ask" style="margin-top:14px">Hall da fama ${mode === 'br' ? '🇧🇷' : '🌎'}</h1>${ban}<div class="acts"><button class="btn" id="fin">🏆 ${champ ? 'Ver a campeã' : 'Ir para o x1'}</button><button class="btn alt" id="pl">▶ Tocar tudo</button><button class="btn alt" id="cp">Copiar lista</button><button class="btn alt" id="rs">Recomeçar do zero</button></div>${body}<div class="mini"><img id="mimg" alt=""><div><b id="mttl">Hall da fama</b><small id="mart">toque numa capa</small></div><div class="vol"><button class="mute" data-act="mute" title="Mudo">${volIcon()}</button><input class="volr" type="range" min="0" max="100" value="${Math.round(vol * 100)}" aria-label="Volume"></div><button id="mainpp" data-act="pp">▶</button><button data-act="next">⏭</button></div>`;
   $('#fin').onclick = () => { forceFin = true; next(); };
   $('#pl').onclick = () => playFrom(0);
   $('#cp').onclick = () => navigator.clipboard.writeText((champ ? `🏆 Melhor da história: ${champ.a} - ${champ.t} (${champ.y})\n\n` : '') + list.map(s => `${s.y} - ${s.a} - ${s.t}`).join('\n')).then(() => toast('Lista copiada!'), () => toast('Não deu pra copiar'));
-  $('#rs').onclick = () => { if (!confirm('Apagar todas as escolhas deste modo?')) return; picks = {}; dw = {}; champ = null; x1 = null; salvaX1(); forceFin = false; savePicks(); renderStart(); };
+  $('#rs').onclick = recomecar;
+}
+
+function recomecar() {
+  if (!confirm(`Apagar todas as escolhas do modo ${mode === 'br' ? 'Brasil' : 'Mundo'} e começar de novo?`)) return;
+  token++; picks = {}; dw = {}; champ = null; x1 = null; salvaX1(); forceFin = false; savePicks(); renderStart();
 }
 
 /* ---------- eventos ---------- */
@@ -705,7 +713,7 @@ $('#app').addEventListener('click', e => {
   const act = t.closest('[data-act]');
   if (act) { const a = act.dataset.act;
     if (a === 'pp') toggle(); else if (a === 'next') playFrom(idx + 1); else if (a === 'prev') playFrom(Math.max(0, idx - 1));
-    else if (a === 'save') choose(idx); else if (a === 'mute') { if (vol > 0) { prevVol = vol; setVol(0); } else setVol(prevVol || 0.8); } else if (a === 'retry') goYear(year); else if (a === 'skip') goYear(Math.min(END_YEAR, year + 1));
+    else if (a === 'reset') recomecar(); else if (a === 'mute') { if (vol > 0) { prevVol = vol; setVol(0); } else setVol(prevVol || 0.8); } else if (a === 'retry') goYear(year); else if (a === 'skip') goYear(Math.min(END_YEAR, year + 1));
     return; }
   const sl = t.closest('.sl[data-i]'); if (!sl) return;
   const i = +sl.dataset.i;
