@@ -91,7 +91,7 @@ main{position:relative;z-index:1;max-width:1240px;margin:0 auto;padding:0 20px 1
 .sl.chosen{transform:scale(1.08)}
 .sl.chosen .disc{transform:translateY(-16px) rotate(180deg)}
 .sl.chosen .cover{outline:4px solid var(--acc2);outline-offset:3px}
-.skl{aspect-ratio:1;margin-top:16px;border-radius:6px;background:linear-gradient(100deg,var(--card) 30%,color-mix(in srgb,var(--ink) 16%,var(--bg)) 50%,var(--card) 70%);background-size:200%;animation:sk 1.2s infinite}
+.skl{align-self:start;aspect-ratio:1;margin-top:16px;border-radius:6px;background:linear-gradient(100deg,var(--card) 30%,color-mix(in srgb,var(--ink) 16%,var(--bg)) 50%,var(--card) 70%);background-size:200%;animation:sk 1.2s infinite}
 @keyframes sk{to{background-position:-200% 0}}
 .err{grid-column:1/-1;padding:30px;border:1px dashed var(--line);border-radius:16px;line-height:1.6;color:var(--mut)}
 .err b{display:block;color:var(--ink);font-size:18px;margin-bottom:6px}
@@ -364,7 +364,7 @@ const limpo = t => norm(String(t).replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/ - .
 const mesmoArtista = (achado, a) => { const n = norm(achado), full = norm(a).replace(/^the /, ''); return n.includes(full) || full.split(' ').filter(w => w.length > 2 && w !== 'the' && w !== 'and').some(w => (' ' + n + ' ').includes(' ' + w + ' ')); };
 function bestMatch(results, s) {
   const r = results.find(r => r.previewUrl && limpo(r.trackName) === limpo(s.t) && mesmoArtista(r.artistName, s.a) && !/karaoke|tribute|cover|made famous/i.test(r.trackName + ' ' + r.artistName + ' ' + (r.collectionName || '')));
-  return r ? { ano: parseInt(r.releaseDate, 10) || 0, t: r.trackName, a: r.artistName, img: r.artworkUrl100.replace('100x100bb', '600x600bb'), p: r.previewUrl } : false;
+  return r ? { t: r.trackName, a: r.artistName, img: r.artworkUrl100.replace('100x100bb', '600x600bb'), p: r.previewUrl } : false;
 }
 
 /* ---------- conferência do ano (MusicBrainz: 1º lançamento) ---------- */
@@ -400,6 +400,7 @@ async function anoOriginal(q) {
 async function* reservas(y) {
   const artistas = shuffle([...new Set(Object.values(DS.br).flat().map(q => q.a))]);
   const vistas = new Set((DATA[y] || []).map(chave));
+  const sobra = []; // outras faixas do mesmo artista, usadas só se faltar
   for (let i = 0; i < artistas.length; i += 20) {
     const grupo = artistas.slice(i, i + 20);
     let recs = [];
@@ -413,11 +414,13 @@ async function* reservas(y) {
       const a = grupo.find(g => (x['artist-credit'] || []).some(c => norm(c.name) === norm(g)));
       if (!a || /ao vivo|live|remix|instrumental|playback/i.test(x.title + ' ' + (x.disambiguation || ''))) continue;
       const q = { a, t: x.title };
-      if (vistas.has(chave(q)) || (porArtista[a] || 0) >= 1) continue; // 1 por artista em cada busca
+      if (vistas.has(chave(q))) continue;
+      if (porArtista[a]) { sobra.push(q); continue; } // 1 por artista em cada busca
       vistas.add(chave(q)); porArtista[a] = 1;
       yield q;
     }
   }
+  for (const q of sobra) if (!vistas.has(chave(q))) { vistas.add(chave(q)); yield q; }
 }
 async function* candidatas(y) {
   for (const q of shuffle(DATA[y] || [])) yield { q, lista: true };
@@ -506,6 +509,13 @@ async function refresh(s) {
   if (s.y && picks[s.y] && picks[s.y].t === s.t) { picks[s.y].p = s.p; picks[s.y].at = s.at; savePicks(); }
   return true;
 }
+// completa a grade com espaços vazios para as músicas que ainda vão aparecer
+function vagas() {
+  const c = $('#crate'); if (view !== 'year' || !c || !list.length) return;
+  c.querySelectorAll('.skl').forEach(e => e.remove());
+  const faltam = (filling ? 10 : list.length) - c.querySelectorAll('.sl:not(.oculta)').length;
+  c.insertAdjacentHTML('beforeend', '<div class="skl"></div>'.repeat(Math.max(0, faltam)));
+}
 function playFrom(i) {
   if (!list.length) return;
   want = -1;
@@ -538,7 +548,7 @@ function playFrom(i) {
   A.onended = () => { if (my === pt) { clearTimeout(guard); playFrom(i + 1); } };
   if (list[i + 1]) P.src = list[i + 1].p;
   document.querySelectorAll('.sl.oculta').forEach(c => { if (+c.dataset.i <= i) c.classList.remove('oculta'); }); // revela uma por vez
-  deck(); mark();
+  vagas(); deck(); mark();
 }
 function toggle() { if (!playing && idx === list.length - 1 && A.currentTime - startAt >= DUR - 0.1) return playFrom(0); if (playing) { playing = false; A.pause(); mark(); } else if (idx >= 0 && A.src) { playing = true; A.play().catch(() => {}); mark(); } else playFrom(0); }
 function deck() {
@@ -584,56 +594,6 @@ function shell(c) {
   return `${ruler()}<div class="stage"><aside class="deck"><div class="yearbig ${c.sm ? 'sm' : ''}"><em>${c.em}</em><b>${c.big}</b><small>${c.small}</small></div><div class="platter"><div class="vinyl" id="rec"><img id="lbl" alt=""><div class="hole"></div></div><div class="arm"></div></div><div class="np"><h2 id="ttl">Carregando…</h2><p id="art">buscando e conferindo as músicas</p></div><div class="prog"><u id="prog"></u></div><div class="ctlrow"><div class="tc"><button data-act="prev">⏮</button><button id="mainpp" data-act="pp">▶</button><button data-act="next">⏭</button></div><div class="vol"><button class="mute" data-act="mute" title="Mudo">${volIcon()}</button><input class="volr" type="range" min="0" max="100" value="${Math.round(vol * 100)}" aria-label="Volume"></div></div><button class="save" data-act="reset">↺ Recomeçar do zero</button></aside><section><p class="ask">${c.ask}</p><div class="crate" id="crate">${'<div class="skl"></div>'.repeat(c.sk || 10)}</div></section></div>`;
 }
 
-/* ---------- paradas + limite de 2 s por música ---------- */
-const LIMITE = 2000, WK = 'sos_chart_v1';
-const prazo = (p, ms) => Promise.race([p, sleep(ms).then(() => undefined)]);
-let charts = load(WK, {});
-/* Mundo: parada anual da Billboard (EUA), lida da Wikipedia */
-async function parada(y) {
-  if (charts[y]) return charts[y];
-  try {
-    const j = await prazo(api(`https://en.wikipedia.org/w/api.php?action=parse&format=json&origin=*&prop=text&page=Billboard_Year-End_Hot_100_singles_of_${y}`), 4000);
-    const doc = new DOMParser().parseFromString(j.parse.text['*'], 'text/html');
-    for (const tb of doc.querySelectorAll('table.wikitable')) {
-      const span = [], out = [];
-      for (const tr of tb.rows) {
-        const cells = [...tr.cells], row = [];
-        for (let c = 0; c < 3; c++) {
-          if (span[c] && span[c].n > 0) { row[c] = span[c].v; span[c].n--; continue; }
-          const e = cells.shift(); if (!e) break;
-          row[c] = e.textContent.replace(/\[.*?\]/g, '').trim();
-          if (e.rowSpan > 1) span[c] = { v: row[c], n: e.rowSpan - 1 };
-        }
-        if (!/^\d+$/.test(row[0]) || !row[2]) continue;
-        const t = (row[1].match(/["“](.+?)["”]/) || [0, row[1]])[1];
-        out.push({ t, a: row[2].split(/ featuring | feat\. /i)[0].trim() });
-      }
-      if (out.length >= 10) { charts[y] = out.slice(0, 14); persist(WK, charts); return charts[y]; }
-    }
-  } catch (e) {}
-  return null;
-}
-/* Deezer primeiro; iTunes entra junto se demorar */
-async function rapido(s) {
-  const k = s.a + '~' + s.t, c = cache[k];
-  if (c && (!isDz(c) || Date.now() - c.at < 20 * 60000)) return c;
-  let respondeu = false;
-  const usa = r => { respondeu = respondeu || r.reached; if (!r.m) throw 0; return r.m; };
-  const dz = viaDeezer(s).then(usa);
-  const it = Promise.race([dz.then(() => true, () => false), sleep(600).then(() => false)])
-    .then(ok => ok ? dz : viaITunes(s).then(usa));
-  const m = await prazo(Promise.any([dz, it]).catch(() => false), LIMITE);
-  if (m) { cache[k] = m; persist(CK, cache); return m; }
-  return respondeu ? false : undefined;
-}
-/* ano (só lista manual): iTunes, depois MusicBrainz; sem resposta no prazo, vale a lista */
-async function anoRapido(q, y, previa) {
-  const t0 = Date.now(), r = await previa;
-  if (r && r.ano === y) return true;
-  const ok = await prazo(anoConfere(q, y), Math.max(0, LIMITE - (Date.now() - t0)));
-  return ok === undefined ? YEARS.find(a => listadaEm(a, chave(q))) === y : ok;
-}
-
 /* confere um ano uma vez só; o próximo é preparado enquanto o atual toca */
 const jobs = {};
 function preparar(y) {
@@ -644,19 +604,11 @@ function preparar(y) {
   const parou = () => mode !== m || (y !== year && y !== year + 1);
   job.fim = (async () => {
     let cancelado = false;
-    const chart = m === 'intl' ? await parada(y) : null;
-    // todas as músicas do ano são buscadas ao mesmo tempo
-    const lote = (chart || DATA[y] || []).map(q => {
-      const previa = rapido(q);
-      return { q, lista: true, previa, ok: chart ? true : anoRapido(q, y, previa) };
-    });
-    async function* fonte() { yield* lote; if (m === 'br') for await (const q of reservas(y)) yield { q }; }
-    for await (const item of fonte()) {
+    for await (const { q, lista } of candidatas(y)) {
       if ((cancelado = parou())) break;
-      const { q, lista } = item;
       let r, ok;
-      if (lista) [r, ok] = await Promise.all([item.previa, item.ok]);
-      else { r = await rapido(q); ok = !!r && await anoRapido(q, y, r); }
+      if (lista) [r, ok] = await Promise.all([resolve(q), anoConfere(q, y)]); // prévia e ano ao mesmo tempo
+      else { r = await resolve(q); ok = !!r && await anoConfere(q, y); }
       if ((cancelado = parou())) break;
       if (lista) { job.total++; if (r === undefined) job.falhas++; }
       if (!r) continue;
@@ -688,11 +640,12 @@ async function goYear(y) {
       $('#crate').insertAdjacentHTML('beforeend', sleeve(x, i, i + 1).replace('class="sl"', 'class="sl oculta"'));
       if (!i) playFrom(0); else if (want === i) playFrom(i);
     }
+    vagas();
   };
   job.aviso = entrar; entrar();
   await job.fim;
   if (my !== token || view !== 'year') return;
-  entrar(); filling = false;
+  entrar(); filling = false; vagas();
   if (want >= 0) playFrom(want);
   if (!list.length) {
     const net = job.falhas > 0 && job.falhas >= job.total;
