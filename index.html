@@ -367,16 +367,25 @@ function bestMatch(results, s) {
 
 /* ---------- conferência do ano (MusicBrainz: 1º lançamento) ---------- */
 const MB = 'sos_mb_v1';
+async function consultaMB(url) {
+  let r;
+  for (let n = 0; n < 4; n++) {
+    const espera = mbUltima + 1100 - Date.now(); if (espera > 0) await sleep(espera);
+    mbUltima = Date.now();
+    r = await fetch(url);
+    if (r.status !== 503 && r.status !== 429) break;
+    await sleep(2000 * (n + 1));
+  }
+  return r;
+}
 let mbCache = load(MB, {}), mbUltima = 0;
 const chave = q => norm(q.a) + '~' + norm(q.t);
 async function anoOriginal(q) {
   const k = chave(q);
   if (k in mbCache) return mbCache[k];
-  const espera = mbUltima + 1100 - Date.now(); if (espera > 0) await sleep(espera); // limite de 1 consulta por segundo
-  mbUltima = Date.now();
   try {
     const lit = x => '"' + x.replace(/["\\]/g, ' ') + '"';
-    const r = await fetch('https://musicbrainz.org/ws/2/recording?fmt=json&limit=100&query=' + encodeURIComponent(`recording:${lit(q.t)} AND artist:${lit(q.a)}`));
+    const r = await consultaMB('https://musicbrainz.org/ws/2/recording?fmt=json&limit=100&query=' + encodeURIComponent(`recording:${lit(q.t)} AND artist:${lit(q.a)}`));
     if (!r.ok) return 0;
     const anos = ((await r.json()).recordings || [])
       .filter(x => limpo(x.title) === limpo(q.t) && (x['artist-credit'] || []).some(c => mesmoArtista(c.name, q.a)))
@@ -391,12 +400,10 @@ async function* reservas(y) {
   const vistas = new Set((DATA[y] || []).map(chave));
   for (let i = 0; i < artistas.length; i += 20) {
     const grupo = artistas.slice(i, i + 20);
-    const espera = mbUltima + 1100 - Date.now(); if (espera > 0) await sleep(espera);
-    mbUltima = Date.now();
     let recs = [];
     try {
       const busca = `firstreleasedate:[${y} TO ${y}-12-31] AND artist:(${grupo.map(a => '"' + a.replace(/["\\]/g, ' ') + '"').join(' OR ')})`;
-      const r = await fetch('https://musicbrainz.org/ws/2/recording?fmt=json&limit=100&query=' + encodeURIComponent(busca));
+      const r = await consultaMB('https://musicbrainz.org/ws/2/recording?fmt=json&limit=100&query=' + encodeURIComponent(busca));
       if (r.ok) recs = (await r.json()).recordings || [];
     } catch (e) {}
     const porArtista = {};
@@ -565,7 +572,7 @@ const sleeve = (s, i, badge) => `<div class="sl" data-i="${i}"><div class="disc"
 
 function renderStart() {
   stop(); view = 'start'; setEra(1970); setTab('');
-  $('#app').innerHTML = `<section class="hero"><div><h1>A melhor música de cada ano.</h1><p>De 1970 até hoje, dez músicas de cada ano tocam uma de cada vez, 5 segundos cada. Você escolhe a melhor do ano, depois a melhor de cada década e, no fim, coroa a melhor música da história.</p><div class="startyear"><label for="sy">Começar em:</label><select id="sy" class="sy"><option value="">Continuar de onde parei</option>${YEARS.map(y => `<option value="${y}">${y}</option>`).join('')}</select></div><div class="row"><button class="cta" data-start="intl">🌎 Mundo</button><button class="cta alt" data-start="br">🇧🇷 Brasil</button></div></div><div class="vinyl spin"><div class="lab"></div><div class="hole"></div></div></section>`;
+  $('#app').innerHTML = `<section class="hero"><div><h1>A melhor música de cada ano.</h1><p>De 1970 até hoje, dez músicas de cada ano tocam uma de cada vez, 5 segundos cada. Você escolhe a melhor do ano, e, no fim, as suas escolhidas se enfrentam em um x1 até sobrar a melhor de todas.</p><div class="startyear"><label for="sy">Começar em:</label><select id="sy" class="sy">${YEARS.map(y => `<option value="${y}">${y}</option>`).join('')}</select></div><div class="row"><button class="cta" data-start="intl">🌎 Mundo</button><button class="cta alt" data-start="br">🇧🇷 Brasil</button></div></div><div class="vinyl spin"><div class="lab"></div><div class="hole"></div></div></section>`;
 }
 function enter(m, y) {
   stop(); mode = m; DATA = DS[m]; forceFin = false; year = START_YEAR; setTab(m);
@@ -573,7 +580,7 @@ function enter(m, y) {
   y ? goYear(y) : next();
 }
 function shell(c) {
-  return `${ruler()}<div class="stage"><aside class="deck"><div class="yearbig ${c.sm ? 'sm' : ''}"><em>${c.em}</em><b>${c.big}</b><small>${c.small}</small></div><div class="platter"><div class="vinyl" id="rec"><img id="lbl" alt=""><div class="hole"></div></div><div class="arm"></div></div><div class="np"><h2 id="ttl">Carregando…</h2><p id="art">buscando no iTunes</p></div><div class="prog"><u id="prog"></u></div><div class="ctlrow"><div class="tc"><button data-act="prev">⏮</button><button id="mainpp" data-act="pp">▶</button><button data-act="next">⏭</button></div><div class="vol"><button class="mute" data-act="mute" title="Mudo">${volIcon()}</button><input class="volr" type="range" min="0" max="100" value="${Math.round(vol * 100)}" aria-label="Volume"></div></div><button class="save" data-act="save">${c.btn}</button></aside><section><p class="ask">${c.ask}</p><div class="crate" id="crate">${'<div class="skl"></div>'.repeat(c.sk || 10)}</div></section></div>`;
+  return `${ruler()}<div class="stage"><aside class="deck"><div class="yearbig ${c.sm ? 'sm' : ''}"><em>${c.em}</em><b>${c.big}</b><small>${c.small}</small></div><div class="platter"><div class="vinyl" id="rec"><img id="lbl" alt=""><div class="hole"></div></div><div class="arm"></div></div><div class="np"><h2 id="ttl">Carregando…</h2><p id="art">buscando e conferindo as músicas</p></div><div class="prog"><u id="prog"></u></div><div class="ctlrow"><div class="tc"><button data-act="prev">⏮</button><button id="mainpp" data-act="pp">▶</button><button data-act="next">⏭</button></div><div class="vol"><button class="mute" data-act="mute" title="Mudo">${volIcon()}</button><input class="volr" type="range" min="0" max="100" value="${Math.round(vol * 100)}" aria-label="Volume"></div></div><button class="save" data-act="save">${c.btn}</button></aside><section><p class="ask">${c.ask}</p><div class="crate" id="crate">${'<div class="skl"></div>'.repeat(c.sk || 10)}</div></section></div>`;
 }
 
 async function goYear(y) {
@@ -590,63 +597,56 @@ async function goYear(y) {
     const t = $('#ttl'); if (t) t.textContent = '—'; const a = $('#art'); if (a) a.textContent = '';
     return;
   }
-  list = []; filling = true; idx = -1;
-  $('#crate').innerHTML = '<div class="skl"></div>';
-  if (y < END_YEAR) loadYear(y + 1);
+  list = []; idx = -1;
+  const prontas = [];
+  const progresso = () => { $('#ttl').textContent = `Conferindo… ${prontas.length} de 10`; $('#art').textContent = 'A música começa quando tudo estiver pronto'; };
+  $('#crate').innerHTML = '<div class="skl"></div>'; progresso();
   for await (const song of candidatas(y, r.songs)) {
     if (my !== token || view !== 'year') return;
     const ok = await anoConfere(song.q, y);
     if (my !== token || view !== 'year') return;
     if (!ok) continue;
-    list.push(song);
-    const sk = $('#crate .skl'); if (sk) sk.remove();
-    $('#crate').insertAdjacentHTML('beforeend', sleeve(song, list.length - 1, list.length).replace('class="sl"', 'class="sl oculta"'));
-    if (list.length === 1 || want === list.length - 1) playFrom(list.length - 1);
-    if (list.length >= 10) break;
+    prontas.push(song); progresso();
+    if (prontas.length >= 10) break;
   }
-  filling = false;
-  if (!list.length) { $('#crate').innerHTML = `<div class="err"><b>Nenhuma música de ${y} passou na conferência do ano.</b><div class="row" style="margin-top:16px"><button class="btn" data-act="skip">Próximo ano</button></div></div>`; $('#ttl').textContent = '—'; $('#art').textContent = ''; }
-  else if (want >= list.length) playFrom(0);
+  if (my !== token || view !== 'year') return;
+  list = prontas;
+  if (!list.length) { $('#crate').innerHTML = `<div class="err"><b>Nenhuma música de ${y} passou na conferência do ano.</b><div class="row" style="margin-top:16px"><button class="btn" data-act="retry">Tentar de novo</button><button class="btn alt" data-act="skip">Próximo ano</button></div></div>`; $('#ttl').textContent = '—'; $('#art').textContent = ''; return; }
+  $('#crate').innerHTML = list.map((x, i) => sleeve(x, i, i + 1).replace('class="sl"', 'class="sl oculta"')).join('');
+  playFrom(0);
+  if (y < END_YEAR) loadYear(y + 1);
 }
 
-function renderRound(kind, d) {
-  stop(); view = 'round'; R = { kind, d }; token++; setTab(mode);
-  let cfg;
-  if (kind === 'decade') {
-    list = candsOf(d); setEra(d);
-    cfg = { sm: 1, big: d + 's', em: 'Final da década', small: `${list.length} campeãs de ano`, ask: `Qual foi a melhor música dos anos ${d}?`, btn: `🏆 Essa é a melhor dos anos ${String(d).slice(2)}` };
-  } else {
-    list = DECS.filter(x => dw[x]).map(x => dw[x]); setEra(1980);
-    cfg = { sm: 1, big: 'Final', em: 'Melhor de todos os tempos', small: `${list.length} campeãs de década`, ask: 'Qual é a melhor música da história?', btn: '🏆 Essa é a melhor da história' };
-  }
-  $('#app').innerHTML = shell({ ...cfg, sk: 1 });
-  $('#crate').innerHTML = list.map((s, i) => sleeve(s, i, "'" + String(s.y).slice(2)).replace('class="sl"', 'class="sl oculta"')).join('');
-  filling = false;
+/* ---------- x1: mata-mata entre as escolhidas ---------- */
+let x1 = null;
+const salvaX1 = () => persist(KEY + mode + '_x1', x1);
+function renderX1() {
+  stop(); view = 'round'; R = { kind: 'x1' }; token++; setTab(mode);
+  const todas = YEARS.filter(y => picks[y]).map(y => ({ ...picks[y], y }));
+  if (!todas.length) return renderStart();
+  const sig = todas.map(s => s.y + s.t).join('|');
+  x1 = load(KEY + mode + '_x1', null);
+  if (!x1 || x1.sig !== sig) x1 = { sig, fila: shuffle(todas), venc: [], feitos: 0, total: todas.length - 1 };
+  if (x1.fila.length < 2) { x1.fila = x1.fila.concat(x1.venc); x1.venc = []; }
+  salvaX1();
+  if (x1.fila.length === 1) { champ = x1.fila[0]; savePicks(); return renderChampion(); }
+  list = x1.fila.slice(0, 2); setEra(1980);
+  $('#app').innerHTML = shell({ sm: 1, big: 'X1', em: 'Mata-mata', small: `duelo ${x1.feitos + 1} de ${x1.total}`, ask: 'Qual das duas é melhor?', btn: '🏆 Essa é a melhor', sk: 1 });
+  $('#crate').innerHTML = list.map((s, i) => sleeve(s, i, "'" + String(s.y).slice(2))).join('');
   playFrom(0);
 }
 
 function next(from) {
   if (!forceFin) { const o = from ? (YEARS.find(x => x > from && !picks[x]) ?? firstOpen()) : firstOpen(); if (o) return goYear(o); }
-  for (const d of DECS) {
-    if (dw[d]) continue;
-    const c = candsOf(d); if (!c.length) continue;
-    if (c.length === 1) { dw[d] = c[0]; savePicks(); continue; }
-    return renderRound('decade', d);
-  }
-  if (!champ) {
-    const w = DECS.filter(x => dw[x]).map(x => dw[x]);
-    if (!w.length) return Object.keys(picks).length ? renderFinal() : renderStart();
-    if (w.length === 1) { champ = w[0]; savePicks(); } else return renderRound('grand');
-  }
-  renderChampion();
+  if (champ) return renderChampion();
+  renderX1();
 }
 
 function choose(i) {
   const s = list[i]; if (!s) return toast('Toque uma música primeiro');
   const o = { t: s.t, a: s.a, img: s.img, p: s.p, dz: s.dz, at: s.at };
-  if (R.kind === 'year') { picks[year] = o; delete dw[decOf(year)]; champ = null; }
-  else if (R.kind === 'decade') { dw[R.d] = { ...o, y: s.y }; champ = null; }
-  else champ = { ...o, y: s.y };
+  if (R.kind === 'year') { picks[year] = o; champ = null; }
+  else { x1.venc.push({ ...o, y: s.y }); x1.fila.splice(0, 2); x1.feitos++; salvaX1(); }
   savePicks();
   const el = document.querySelector(`.sl[data-i="${i}"]`); if (el) el.classList.add('chosen');
   stop();
@@ -656,10 +656,10 @@ function choose(i) {
 function renderChampion() {
   stop(); view = 'champ'; setTab('list'); setEra(1980);
   list = [champ];
-  $('#app').innerHTML = `<section class="hero"><div><p class="kick">🏆 A melhor música da história</p><h1 class="champ">${esc(champ.t)}</h1><p><b>${esc(champ.a)}</b> · ${champ.y}</p><div class="row"><button class="cta" id="hall">Ver meus campeões</button><button class="cta alt" id="cp">Copiar</button><button class="cta alt" id="redo">Refazer as finais</button></div><div class="vol" style="max-width:320px;margin-top:22px"><button class="mute" data-act="mute" title="Mudo">${volIcon()}</button><input class="volr" type="range" min="0" max="100" value="${Math.round(vol * 100)}" aria-label="Volume"></div></div><div class="platter" style="width:min(100%,420px);margin:auto"><div class="vinyl spin" id="rec"><img id="lbl" src="${champ.img}" alt=""><div class="hole"></div></div></div></section>`;
+  $('#app').innerHTML = `<section class="hero"><div><p class="kick">🏆 A melhor música da história</p><h1 class="champ">${esc(champ.t)}</h1><p><b>${esc(champ.a)}</b> · ${champ.y}</p><div class="row"><button class="cta" id="hall">Ver meus campeões</button><button class="cta alt" id="cp">Copiar</button><button class="cta alt" id="redo">Refazer o x1</button></div><div class="vol" style="max-width:320px;margin-top:22px"><button class="mute" data-act="mute" title="Mudo">${volIcon()}</button><input class="volr" type="range" min="0" max="100" value="${Math.round(vol * 100)}" aria-label="Volume"></div></div><div class="platter" style="width:min(100%,420px);margin:auto"><div class="vinyl spin" id="rec"><img id="lbl" src="${champ.img}" alt=""><div class="hole"></div></div></div></section>`;
   $('#hall').onclick = renderFinal;
   $('#cp').onclick = () => navigator.clipboard.writeText(`🏆 Melhor música da história: ${champ.a} - ${champ.t} (${champ.y})`).then(() => toast('Copiado!'), () => toast('Não deu pra copiar'));
-  $('#redo').onclick = () => { dw = {}; champ = null; savePicks(); forceFin = true; next(); };
+  $('#redo').onclick = () => { champ = null; x1 = null; salvaX1(); savePicks(); forceFin = true; next(); };
   playFrom(0);
 }
 
@@ -669,18 +669,18 @@ function renderFinal() {
   if (!list.length) return renderStart();
   let body = '', last = null;
   list.forEach((s, i) => {
-    const d = decOf(s.y), win = dw[d] && dw[d].y === s.y;
+    const d = decOf(s.y), win = champ && champ.y === s.y;
     if (d !== last) { if (last !== null) body += '</div>'; body += `<h3 class="dh">${d}s <span>${eraName(d)}</span></h3><div class="crate">`; last = d; }
     body += sleeve(s, i, (win ? '👑 ' : '') + "'" + String(s.y).slice(2));
   });
   body += '</div>';
   setEra(list[list.length - 1].y);
   const ban = champ ? `<div class="ban"><img src="${champ.img}" alt=""><div><small>🏆 Melhor música da história</small><b>${esc(champ.t)}</b><small>${esc(champ.a)} · ${champ.y}</small></div></div>` : '';
-  $('#app').innerHTML = `${ruler()}<h1 class="ask" style="margin-top:14px">Hall da fama ${mode === 'br' ? '🇧🇷' : '🌎'}</h1>${ban}<div class="acts"><button class="btn" id="fin">🏆 ${champ ? 'Ver a campeã' : 'Ir para as finais'}</button><button class="btn alt" id="pl">▶ Tocar tudo</button><button class="btn alt" id="cp">Copiar lista</button><button class="btn alt" id="rs">Recomeçar</button></div>${body}<div class="mini"><img id="mimg" alt=""><div><b id="mttl">Hall da fama</b><small id="mart">toque numa capa</small></div><div class="vol"><button class="mute" data-act="mute" title="Mudo">${volIcon()}</button><input class="volr" type="range" min="0" max="100" value="${Math.round(vol * 100)}" aria-label="Volume"></div><button id="mainpp" data-act="pp">▶</button><button data-act="next">⏭</button></div>`;
+  $('#app').innerHTML = `${ruler()}<h1 class="ask" style="margin-top:14px">Hall da fama ${mode === 'br' ? '🇧🇷' : '🌎'}</h1>${ban}<div class="acts"><button class="btn" id="fin">🏆 ${champ ? 'Ver a campeã' : 'Ir para o x1'}</button><button class="btn alt" id="pl">▶ Tocar tudo</button><button class="btn alt" id="cp">Copiar lista</button><button class="btn alt" id="rs">Recomeçar</button></div>${body}<div class="mini"><img id="mimg" alt=""><div><b id="mttl">Hall da fama</b><small id="mart">toque numa capa</small></div><div class="vol"><button class="mute" data-act="mute" title="Mudo">${volIcon()}</button><input class="volr" type="range" min="0" max="100" value="${Math.round(vol * 100)}" aria-label="Volume"></div><button id="mainpp" data-act="pp">▶</button><button data-act="next">⏭</button></div>`;
   $('#fin').onclick = () => { forceFin = true; next(); };
   $('#pl').onclick = () => playFrom(0);
   $('#cp').onclick = () => navigator.clipboard.writeText((champ ? `🏆 Melhor da história: ${champ.a} - ${champ.t} (${champ.y})\n\n` : '') + list.map(s => `${s.y} - ${s.a} - ${s.t}`).join('\n')).then(() => toast('Lista copiada!'), () => toast('Não deu pra copiar'));
-  $('#rs').onclick = () => { if (!confirm('Apagar todas as escolhas deste modo?')) return; picks = {}; dw = {}; champ = null; forceFin = false; savePicks(); renderStart(); };
+  $('#rs').onclick = () => { if (!confirm('Apagar todas as escolhas deste modo?')) return; picks = {}; dw = {}; champ = null; x1 = null; salvaX1(); forceFin = false; savePicks(); renderStart(); };
 }
 
 /* ---------- eventos ---------- */
