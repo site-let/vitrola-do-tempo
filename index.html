@@ -419,10 +419,10 @@ async function* reservas(y) {
     }
   }
 }
-async function* candidatas(y, songs) {
-  yield* shuffle(songs);
+async function* candidatas(y) {
+  for (const q of shuffle(DATA[y] || [])) yield { q, lista: true };
   if (mode !== 'br') return;
-  for await (const q of reservas(y)) { const r = await resolve(q); if (r) yield { ...r, q }; }
+  for await (const q of reservas(y)) yield { q };
 }
 const listadaEm = (y, k) => (DATA[y] || []).some(q => chave(q) === k);
 async function anoConfere(q, y) {
@@ -496,7 +496,7 @@ function giveUp() {
 }
 function failTrack(i, my) {
   if (my !== pt) return;
-  if (++errRun >= Math.min(list.length, 4)) return giveUp();
+  if (++errRun >= (filling && view === 'year' ? 4 : Math.min(list.length, 4))) return giveUp();
   playFrom(i + 1);
 }
 async function refresh(s) {
@@ -509,7 +509,7 @@ async function refresh(s) {
 function playFrom(i) {
   if (!list.length) return;
   want = -1;
-  if (i >= list.length && view === 'year' && filling) { want = i; pt++; playing = false; A.pause(); mark(); return toast('Conferindo a próxima música…'); }
+  if (i >= list.length && view === 'year' && filling) { want = i; pt++; playing = false; A.pause(); mark(); return toast('Preparando a próxima música…'); }
   if (i >= list.length) {
     if (view === 'final') return stop();
     pt++; playing = false; A.pause(); mark(); // mantém a última selecionada
@@ -589,18 +589,25 @@ const jobs = {};
 function preparar(y) {
   const m = mode, k = m + y;
   if (jobs[k]) return jobs[k];
-  const job = jobs[k] = { prontas: [], aviso: null };
+  const job = jobs[k] = { prontas: [], aviso: null, total: 0, falhas: 0, achadas: 0 };
+  // para se trocar Mundo/Brasil ou se o ano ficou para trás, para não atrasar o ano atual
+  const parou = () => mode !== m || (y !== year && y !== year + 1);
   job.fim = (async () => {
-    const r = await loadYear(y);
-    for await (const song of candidatas(y, r.songs)) {
-      if (mode !== m) break; // trocou Mundo/Brasil
-      const ok = await anoConfere(song.q, y);
-      if (mode !== m) break;
+    let cancelado = false;
+    for await (const { q, lista } of candidatas(y)) {
+      if ((cancelado = parou())) break;
+      let r, ok;
+      if (lista) [r, ok] = await Promise.all([resolve(q), anoConfere(q, y)]); // prévia e ano ao mesmo tempo
+      else { r = await resolve(q); ok = !!r && await anoConfere(q, y); }
+      if ((cancelado = parou())) break;
+      if (lista) { job.total++; if (r === undefined) job.falhas++; }
+      if (!r) continue;
+      job.achadas++;
       if (!ok) continue;
-      job.prontas.push(song); if (job.aviso) job.aviso(job.prontas.length);
+      job.prontas.push({ ...r, q }); if (job.aviso) job.aviso();
       if (job.prontas.length >= 10) break;
     }
-    if (mode !== m || !job.prontas.length) delete jobs[k];
+    if ((cancelado || !job.prontas.length) && jobs[k] === job) delete jobs[k];
     return job.prontas;
   })();
   return job;
@@ -609,28 +616,34 @@ function preparar(y) {
 async function goYear(y) {
   stop(); year = y; view = 'year'; R = { kind: 'year' }; setEra(y); setTab(mode); const my = ++token;
   $('#app').innerHTML = shell({ big: y, em: eraName(y), small: `ano ${YEARS.indexOf(y) + 1} de ${YEARS.length}`, ask: `Qual foi a melhor música de ${y}?`, btn: `🏆 Essa é a melhor de ${y}` });
-  const c = document.querySelector('.yc.cur'); if (c) c.scrollIntoView({ inline: 'center', block: 'nearest' });
-  const r = await loadYear(y);
-  if (my !== token) return;
-  if (!r.songs.length) {
-    const net = r.fails > 0 && r.fails >= r.total;
+  list = []; idx = -1; errRun = 0; filling = true;
+  $('#crate').innerHTML = '<div class="skl"></div>';
+  $('#ttl').textContent = 'Preparando, já vamos começar…'; $('#art').textContent = '';
+  const job = preparar(y);
+  // mostra cada música assim que ela é aprovada; a primeira já começa a tocar
+  const entrar = () => {
+    if (my !== token || view !== 'year') return;
+    while (list.length < job.prontas.length) {
+      const i = list.length, x = job.prontas[i];
+      list.push(x);
+      if (!i) $('#crate').innerHTML = '';
+      $('#crate').insertAdjacentHTML('beforeend', sleeve(x, i, i + 1).replace('class="sl"', 'class="sl oculta"'));
+      if (!i) playFrom(0); else if (want === i) playFrom(i);
+    }
+  };
+  job.aviso = entrar; entrar();
+  await job.fim;
+  if (my !== token || view !== 'year') return;
+  entrar(); filling = false;
+  if (want >= 0) playFrom(want);
+  if (!list.length) {
+    const net = job.falhas > 0 && job.falhas >= job.total;
     $('#crate').innerHTML = net
       ? `<div class="err"><b>Não consegui buscar as músicas.</b>Tentei o iTunes e o Deezer e nenhum respondeu. Teste abrindo <code>https://api.deezer.com/search?q=queen&limit=1</code> em outra aba. Se não abrir, algo na sua rede (VPN, antivírus, bloqueador de anúncios ou firewall) está bloqueando os dois.<div class="row" style="margin-top:16px"><button class="btn" data-act="retry">Tentar de novo</button></div></div>`
-      : `<div class="err"><b>O iTunes não tem prévias para ${y}.</b>Muitas gravações antigas não têm trecho liberado.<div class="row" style="margin-top:16px"><button class="btn" data-act="skip">Ir para ${Math.min(END_YEAR, y + 1)}</button><button class="btn alt" data-act="retry">Tentar de novo</button></div></div>`;
-    const t = $('#ttl'); if (t) t.textContent = '—'; const a = $('#art'); if (a) a.textContent = '';
+      : `<div class="err"><b>${job.achadas ? `Nenhuma música de ${y} passou na conferência do ano.` : `Não achei prévias para ${y}.`}</b><div class="row" style="margin-top:16px"><button class="btn" data-act="retry">Tentar de novo</button><button class="btn alt" data-act="skip">Próximo ano</button></div></div>`;
+    $('#ttl').textContent = '—'; $('#art').textContent = '';
     return;
   }
-  list = []; idx = -1;
-  $('#crate').innerHTML = '<div class="skl"></div>';
-  const job = preparar(y);
-  job.aviso = n => { if (my === token && view === 'year') { $('#ttl').textContent = 'Preparando, já vamos começar…'; $('#art').textContent = 'A música começa quando tudo estiver pronto'; } };
-  job.aviso(job.prontas.length);
-  const prontas = await job.fim;
-  if (my !== token || view !== 'year') return;
-  list = prontas;
-  if (!list.length) { $('#crate').innerHTML = `<div class="err"><b>Nenhuma música de ${y} passou na conferência do ano.</b><div class="row" style="margin-top:16px"><button class="btn" data-act="retry">Tentar de novo</button><button class="btn alt" data-act="skip">Próximo ano</button></div></div>`; $('#ttl').textContent = '—'; $('#art').textContent = ''; return; }
-  $('#crate').innerHTML = list.map((x, i) => sleeve(x, i, i + 1).replace('class="sl"', 'class="sl oculta"')).join('');
-  playFrom(0);
   if (y < END_YEAR) preparar(y + 1); // já vai conferindo o próximo ano
 }
 
