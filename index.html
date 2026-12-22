@@ -623,7 +623,7 @@ async function goYear(y) {
   list = []; idx = -1;
   $('#crate').innerHTML = '<div class="skl"></div>';
   const job = preparar(y);
-  job.aviso = n => { if (my === token && view === 'year') { $('#ttl').textContent = `Conferindo… ${n} de 10`; $('#art').textContent = 'A música começa quando tudo estiver pronto'; } };
+  job.aviso = n => { if (my === token && view === 'year') { $('#ttl').textContent = 'Preparando, já vamos começar…'; $('#art').textContent = 'A música começa quando tudo estiver pronto'; } };
   job.aviso(job.prontas.length);
   const prontas = await job.fim;
   if (my !== token || view !== 'year') return;
