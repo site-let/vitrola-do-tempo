@@ -65,11 +65,10 @@ main{position:relative;z-index:1;max-width:1240px;margin:0 auto;padding:0 20px 1
 .save{margin-top:12px;width:100%;padding:13px;border-radius:14px;background:var(--ink);color:var(--bg);font-weight:800;font-size:16px;transition:filter .15s}
 .save:hover{filter:brightness(.88)}
 .ask{font:italic 800 clamp(26px,3.6vw,40px)/1.08 Fraunces,Georgia,serif;margin:8px 0 24px;letter-spacing:-.02em}
-.crate{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:30px 22px;align-items:start}
+.crate{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:30px 22px;align-items:stretch}
 .sl.oculta{display:none}
-.sl{position:relative;padding-top:16px;cursor:pointer;--r:-1.2deg;transform:rotate(var(--r));transition:transform .2s}
-.sl:nth-child(even){--r:1deg}.sl:nth-child(3n){--r:-.4deg}
-.sl:hover{transform:rotate(0) translateY(-4px)}
+.sl{position:relative;display:flex;flex-direction:column;padding-top:16px;cursor:pointer;transition:transform .2s}
+.sl:hover{transform:translateY(-4px)}
 .disc{position:absolute;left:5%;top:16px;width:90%;aspect-ratio:1;border-radius:50%;background:repeating-radial-gradient(circle,#0c0c0c 0 2px,#1d1d1d 2px 4px);transition:transform .45s cubic-bezier(.3,1.5,.5,1)}
 .disc::after{content:'';position:absolute;inset:36%;border-radius:50%;background:var(--acc)}
 .sl.playing .disc{transform:translateY(-16px)}
@@ -82,11 +81,11 @@ main{position:relative;z-index:1;max-width:1240px;margin:0 auto;padding:0 20px 1
 .eq s:nth-child(2){animation-delay:.2s}.eq s:nth-child(3){animation-delay:.4s}
 @keyframes eq{from{transform:scaleY(.2)}to{transform:scaleY(1)}}
 .sl.playing .eq{display:flex}
-.sv{display:block;width:100%;margin-top:8px;padding:8px;border-radius:99px;background:var(--acc);color:var(--bg);font-weight:800;font-size:13px}
+.sv{display:block;width:100%;margin-top:auto;padding:8px;border-radius:99px;background:var(--acc);color:var(--bg);font-weight:800;font-size:13px}
 .sv:hover{filter:brightness(1.1)}
 .sl b{display:block;margin-top:10px;font-size:14px;line-height:1.25}
-.sl small{color:var(--mut);font-size:12px}
-.sl.chosen{transform:scale(1.08) rotate(0)}
+.sl small{color:var(--mut);font-size:12px;margin-bottom:10px}
+.sl.chosen{transform:scale(1.08)}
 .sl.chosen .disc{transform:translateY(-16px) rotate(180deg)}
 .sl.chosen .cover{outline:4px solid var(--acc2);outline-offset:3px}
 .skl{aspect-ratio:1;margin-top:16px;border-radius:6px;background:linear-gradient(100deg,var(--card) 30%,color-mix(in srgb,var(--ink) 16%,var(--bg)) 50%,var(--card) 70%);background-size:200%;animation:sk 1.2s infinite}
