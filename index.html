@@ -91,7 +91,7 @@ main{position:relative;z-index:1;max-width:1240px;margin:0 auto;padding:0 20px 1
 .sl.chosen{transform:scale(1.08)}
 .sl.chosen .disc{transform:translateY(-16px) rotate(180deg)}
 .sl.chosen .cover{outline:4px solid var(--acc2);outline-offset:3px}
-.skl{aspect-ratio:1;margin-top:16px;border-radius:6px;background:linear-gradient(100deg,var(--card) 30%,color-mix(in srgb,var(--ink) 16%,var(--bg)) 50%,var(--card) 70%);background-size:200%;animation:sk 1.2s infinite}
+.skl{align-self:start;aspect-ratio:1;margin-top:16px;border-radius:6px;background:linear-gradient(100deg,var(--card) 30%,color-mix(in srgb,var(--ink) 16%,var(--bg)) 50%,var(--card) 70%);background-size:200%;animation:sk 1.2s infinite}
 @keyframes sk{to{background-position:-200% 0}}
 .err{grid-column:1/-1;padding:30px;border:1px dashed var(--line);border-radius:16px;line-height:1.6;color:var(--mut)}
 .err b{display:block;color:var(--ink);font-size:18px;margin-bottom:6px}
@@ -400,6 +400,7 @@ async function anoOriginal(q) {
 async function* reservas(y) {
   const artistas = shuffle([...new Set(Object.values(DS.br).flat().map(q => q.a))]);
   const vistas = new Set((DATA[y] || []).map(chave));
+  const sobra = []; // outras faixas do mesmo artista, usadas só se faltar
   for (let i = 0; i < artistas.length; i += 20) {
     const grupo = artistas.slice(i, i + 20);
     let recs = [];
@@ -413,11 +414,13 @@ async function* reservas(y) {
       const a = grupo.find(g => (x['artist-credit'] || []).some(c => norm(c.name) === norm(g)));
       if (!a || /ao vivo|live|remix|instrumental|playback/i.test(x.title + ' ' + (x.disambiguation || ''))) continue;
       const q = { a, t: x.title };
-      if (vistas.has(chave(q)) || (porArtista[a] || 0) >= 1) continue; // 1 por artista em cada busca
+      if (vistas.has(chave(q))) continue;
+      if (porArtista[a]) { sobra.push(q); continue; } // 1 por artista em cada busca
       vistas.add(chave(q)); porArtista[a] = 1;
       yield q;
     }
   }
+  for (const q of sobra) if (!vistas.has(chave(q))) { vistas.add(chave(q)); yield q; }
 }
 async function* candidatas(y) {
   for (const q of shuffle(DATA[y] || [])) yield { q, lista: true };
@@ -506,6 +509,13 @@ async function refresh(s) {
   if (s.y && picks[s.y] && picks[s.y].t === s.t) { picks[s.y].p = s.p; picks[s.y].at = s.at; savePicks(); }
   return true;
 }
+// completa a grade com espaços vazios para as músicas que ainda vão aparecer
+function vagas() {
+  const c = $('#crate'); if (view !== 'year' || !c || !list.length) return;
+  c.querySelectorAll('.skl').forEach(e => e.remove());
+  const faltam = (filling ? 10 : list.length) - c.querySelectorAll('.sl:not(.oculta)').length;
+  c.insertAdjacentHTML('beforeend', '<div class="skl"></div>'.repeat(Math.max(0, faltam)));
+}
 function playFrom(i) {
   if (!list.length) return;
   want = -1;
@@ -538,7 +548,7 @@ function playFrom(i) {
   A.onended = () => { if (my === pt) { clearTimeout(guard); playFrom(i + 1); } };
   if (list[i + 1]) P.src = list[i + 1].p;
   document.querySelectorAll('.sl.oculta').forEach(c => { if (+c.dataset.i <= i) c.classList.remove('oculta'); }); // revela uma por vez
-  deck(); mark();
+  vagas(); deck(); mark();
 }
 function toggle() { if (!playing && idx === list.length - 1 && A.currentTime - startAt >= DUR - 0.1) return playFrom(0); if (playing) { playing = false; A.pause(); mark(); } else if (idx >= 0 && A.src) { playing = true; A.play().catch(() => {}); mark(); } else playFrom(0); }
 function deck() {
@@ -630,11 +640,12 @@ async function goYear(y) {
       $('#crate').insertAdjacentHTML('beforeend', sleeve(x, i, i + 1).replace('class="sl"', 'class="sl oculta"'));
       if (!i) playFrom(0); else if (want === i) playFrom(i);
     }
+    vagas();
   };
   job.aviso = entrar; entrar();
   await job.fim;
   if (my !== token || view !== 'year') return;
-  entrar(); filling = false;
+  entrar(); filling = false; vagas();
   if (want >= 0) playFrom(want);
   if (!list.length) {
     const net = job.falhas > 0 && job.falhas >= job.total;
