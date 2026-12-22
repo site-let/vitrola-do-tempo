@@ -82,8 +82,8 @@ main{position:relative;z-index:1;max-width:1240px;margin:0 auto;padding:0 20px 1
 .eq s:nth-child(2){animation-delay:.2s}.eq s:nth-child(3){animation-delay:.4s}
 @keyframes eq{from{transform:scaleY(.2)}to{transform:scaleY(1)}}
 .sl.playing .eq{display:flex}
-.sv{position:absolute;right:8px;bottom:8px;width:36px;height:36px;border-radius:50%;background:color-mix(in srgb,var(--bg) 88%,transparent);font-size:16px;transition:.15s}
-.sv:hover{background:var(--acc);color:var(--bg);transform:scale(1.1)}
+.sv{display:block;width:100%;margin-top:8px;padding:8px;border-radius:99px;background:var(--acc);color:var(--bg);font-weight:800;font-size:13px}
+.sv:hover{filter:brightness(1.1)}
 .sl b{display:block;margin-top:10px;font-size:14px;line-height:1.25}
 .sl small{color:var(--mut);font-size:12px}
 .sl.chosen{transform:scale(1.08) rotate(0)}
@@ -370,8 +370,8 @@ const MB = 'sos_mb_v1';
 async function consultaMB(url) {
   let r;
   for (let n = 0; n < 4; n++) {
-    const espera = mbUltima + 1100 - Date.now(); if (espera > 0) await sleep(espera);
-    mbUltima = Date.now();
+    mbUltima = Math.max(Date.now(), mbUltima + 1100);
+    await sleep(mbUltima - Date.now());
     r = await fetch(url);
     if (r.status !== 503 && r.status !== 429) break;
     await sleep(2000 * (n + 1));
@@ -508,7 +508,12 @@ function playFrom(i) {
   if (!list.length) return;
   want = -1;
   if (i >= list.length && view === 'year' && filling) { want = i; pt++; playing = false; A.pause(); mark(); return toast('Conferindo a próxima música…'); }
-  if (i >= list.length) { if (view === 'final') return stop(); i = 0; }
+  if (i >= list.length) {
+    if (view === 'final') return stop();
+    pt++; playing = false; A.pause(); mark(); // mantém a última selecionada
+    if (view === 'year' || view === 'round') toast('Agora escolha a melhor e toque em Salvar');
+    return;
+  }
   if (i < 0) i = 0;
   const my = ++pt; idx = i; playing = true; const s = list[i]; let started = false;
   A.pause(); A.volume = vol; A.src = s.p;
@@ -533,7 +538,7 @@ function playFrom(i) {
   document.querySelectorAll('.sl.oculta').forEach(c => { if (+c.dataset.i <= i) c.classList.remove('oculta'); }); // revela uma por vez
   deck(); mark();
 }
-function toggle() { if (playing) { playing = false; A.pause(); mark(); } else if (idx >= 0 && A.src) { playing = true; A.play().catch(() => {}); mark(); } else playFrom(0); }
+function toggle() { if (!playing && idx === list.length - 1 && A.currentTime - startAt >= DUR - 0.1) return playFrom(0); if (playing) { playing = false; A.pause(); mark(); } else if (idx >= 0 && A.src) { playing = true; A.play().catch(() => {}); mark(); } else playFrom(0); }
 function deck() {
   const s = list[idx]; if (!s) return;
   const set = (id, f) => { const e = document.getElementById(id); if (e) f(e); };
@@ -561,14 +566,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && pla
 function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2600); }
 
 /* ---------- views ---------- */
-function ruler() {
-  const cell = y => { const p = picks[y], cur = view === 'year' && y === year;
-    return `<button class="yc ${p ? 'done' : ''} ${cur ? 'cur' : ''}" data-y="${y}" title="${p ? esc(p.t) : y}" ${p ? `style="background-image:url(${p.img})"` : ''}><i>${String(y).slice(2)}</i></button>`; };
-  let g = '';
-  for (let d = 1970; d <= 2020; d += 10) g += `<div class="dg"><span class="dl">${d}s</span><div class="ys">${YEARS.filter(y => y >= d && y < d + 10).map(cell).join('')}</div></div>`;
-  return `<div class="ruler">${g}</div>`;
-}
-const sleeve = (s, i, badge) => `<div class="sl" data-i="${i}"><div class="disc"></div><div class="cover"><img src="${s.img}" alt="Capa de ${esc(s.t)}" loading="lazy"><span class="n">${badge}</span><div class="eq"><s></s><s></s><s></s></div>${(view === 'year' || view === 'round') ? '<button class="sv" data-save title="Escolher como a melhor">🏆</button>' : ''}</div><b>${esc(s.t)}</b><small>${esc(s.a)}</small></div>`;
+const ruler = () => ''; // faixa de anos removida
+const sleeve = (s, i, badge) => `<div class="sl" data-i="${i}"><div class="disc"></div><div class="cover"><img src="${s.img}" alt="Capa de ${esc(s.t)}" loading="lazy"><span class="n">${badge}</span><div class="eq"><s></s><s></s><s></s></div></div><b>${esc(s.t)}</b><small>${esc(s.a)}</small>${(view === 'year' || view === 'round') ? '<button class="sv" data-save>Salvar</button>' : ''}</div>`;
 
 function renderStart() {
   stop(); view = 'start'; setEra(1970); setTab('');
@@ -581,6 +580,28 @@ function enter(m, y) {
 }
 function shell(c) {
   return `${ruler()}<div class="stage"><aside class="deck"><div class="yearbig ${c.sm ? 'sm' : ''}"><em>${c.em}</em><b>${c.big}</b><small>${c.small}</small></div><div class="platter"><div class="vinyl" id="rec"><img id="lbl" alt=""><div class="hole"></div></div><div class="arm"></div></div><div class="np"><h2 id="ttl">Carregando…</h2><p id="art">buscando e conferindo as músicas</p></div><div class="prog"><u id="prog"></u></div><div class="ctlrow"><div class="tc"><button data-act="prev">⏮</button><button id="mainpp" data-act="pp">▶</button><button data-act="next">⏭</button></div><div class="vol"><button class="mute" data-act="mute" title="Mudo">${volIcon()}</button><input class="volr" type="range" min="0" max="100" value="${Math.round(vol * 100)}" aria-label="Volume"></div></div><button class="save" data-act="save">${c.btn}</button></aside><section><p class="ask">${c.ask}</p><div class="crate" id="crate">${'<div class="skl"></div>'.repeat(c.sk || 10)}</div></section></div>`;
+}
+
+/* confere um ano uma vez só; o próximo é preparado enquanto o atual toca */
+const jobs = {};
+function preparar(y) {
+  const m = mode, k = m + y;
+  if (jobs[k]) return jobs[k];
+  const job = jobs[k] = { prontas: [], aviso: null };
+  job.fim = (async () => {
+    const r = await loadYear(y);
+    for await (const song of candidatas(y, r.songs)) {
+      if (mode !== m) break; // trocou Mundo/Brasil
+      const ok = await anoConfere(song.q, y);
+      if (mode !== m) break;
+      if (!ok) continue;
+      job.prontas.push(song); if (job.aviso) job.aviso(job.prontas.length);
+      if (job.prontas.length >= 10) break;
+    }
+    if (mode !== m || !job.prontas.length) delete jobs[k];
+    return job.prontas;
+  })();
+  return job;
 }
 
 async function goYear(y) {
@@ -598,23 +619,17 @@ async function goYear(y) {
     return;
   }
   list = []; idx = -1;
-  const prontas = [];
-  const progresso = () => { $('#ttl').textContent = `Conferindo… ${prontas.length} de 10`; $('#art').textContent = 'A música começa quando tudo estiver pronto'; };
-  $('#crate').innerHTML = '<div class="skl"></div>'; progresso();
-  for await (const song of candidatas(y, r.songs)) {
-    if (my !== token || view !== 'year') return;
-    const ok = await anoConfere(song.q, y);
-    if (my !== token || view !== 'year') return;
-    if (!ok) continue;
-    prontas.push(song); progresso();
-    if (prontas.length >= 10) break;
-  }
+  $('#crate').innerHTML = '<div class="skl"></div>';
+  const job = preparar(y);
+  job.aviso = n => { if (my === token && view === 'year') { $('#ttl').textContent = `Conferindo… ${n} de 10`; $('#art').textContent = 'A música começa quando tudo estiver pronto'; } };
+  job.aviso(job.prontas.length);
+  const prontas = await job.fim;
   if (my !== token || view !== 'year') return;
   list = prontas;
   if (!list.length) { $('#crate').innerHTML = `<div class="err"><b>Nenhuma música de ${y} passou na conferência do ano.</b><div class="row" style="margin-top:16px"><button class="btn" data-act="retry">Tentar de novo</button><button class="btn alt" data-act="skip">Próximo ano</button></div></div>`; $('#ttl').textContent = '—'; $('#art').textContent = ''; return; }
   $('#crate').innerHTML = list.map((x, i) => sleeve(x, i, i + 1).replace('class="sl"', 'class="sl oculta"')).join('');
   playFrom(0);
-  if (y < END_YEAR) loadYear(y + 1);
+  if (y < END_YEAR) preparar(y + 1); // já vai conferindo o próximo ano
 }
 
 /* ---------- x1: mata-mata entre as escolhidas ---------- */
@@ -709,6 +724,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowRight') playFrom(idx + 1); else if (e.key === 'ArrowLeft') playFrom(Math.max(0, idx - 1));
 });
 renderStart();
+preparar(START_YEAR);
 </script>
 </body>
 </html>
