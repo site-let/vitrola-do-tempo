@@ -659,7 +659,7 @@ function toast(t) { const d = document.createElement('div'); d.className = 'toas
 
 /* ---------- views ---------- */
 const ruler = () => ''; // faixa de anos removida
-const sleeve = (s, i, badge) => `<div class="sl" data-i="${i}"><div class="disc"></div><div class="cover"><img src="${s.img}" alt="Capa de ${esc(s.t)}" loading="lazy"><span class="n">${badge}</span><div class="eq"><s></s><s></s><s></s></div></div><b title="${esc(s.t)}">${esc(s.t)}</b><small title="${esc(s.a)}">${esc(s.a)}</small>${(view === 'year' || view === 'round') ? '<button class="sv" data-save>Salvar</button>' : ''}</div>`;
+const sleeve = (s, i, badge) => `<div class="sl" data-i="${i}"><div class="disc"></div><div class="cover"><img src="${s.img}" alt="Capa de ${esc(s.t)}" loading="${view === 'year' ? 'eager' : 'lazy'}"><span class="n">${badge}</span><div class="eq"><s></s><s></s><s></s></div></div><b title="${esc(s.t)}">${esc(s.t)}</b><small title="${esc(s.a)}">${esc(s.a)}</small>${(view === 'year' || view === 'round') ? '<button class="sv" data-save>Salvar</button>' : ''}</div>`;
 
 function renderStart() {
   stop(); view = 'start'; setEra(1970); setTab('');
@@ -684,10 +684,17 @@ function doPacote(m, y, itens) {
   for (const x of itens || []) if (out.length < 10 && DS[m][y].some(q => mesma(x, q)) && !out.some(o => mesma(o, x))) out.push({ ...x });
   return out;
 }
+// baixa a capa (em tamanho menor) antes de a música tocar
+const capas = new Map();
+function precarregar(x) {
+  x.img = x.img.replace('600x600bb', '400x400bb').replace('1000x1000', '500x500');
+  if (!capas.has(x.img)) { const im = new Image(); im.src = x.img; capas.set(x.img, im); }
+  return x;
+}
 function preparar(y) {
   const m = mode, k = m + y;
   if (jobs[k]) return jobs[k];
-  const prontas = shuffle(doPacote(m, y, PACOTE && PACOTE[m] && PACOTE[m][y]));
+  const prontas = shuffle(doPacote(m, y, PACOTE && PACOTE[m] && PACOTE[m][y])).map(precarregar);
   const job = jobs[k] = { prontas, aviso: null, total: 0, falhas: 0, achadas: prontas.length };
   const parou = () => mode !== m || (y !== year && y !== year + 1);
   job.fim = (async () => {
@@ -700,7 +707,7 @@ function preparar(y) {
       achou.forEach((r, n) => {
         job.total++; if (r === undefined) job.falhas++;
         if (!r || prontas.length >= 10) return;
-        job.achadas++; prontas.push({ ...r, q: grupo[n] }); if (job.aviso) job.aviso();
+        job.achadas++; prontas.push(precarregar({ ...r, q: grupo[n] })); if (job.aviso) job.aviso();
       });
     }
     if ((cancelado || !prontas.length) && jobs[k] === job) delete jobs[k];
