@@ -569,7 +569,7 @@ let filling = false, want = -1;
 function stop() { want = -1; pt++; playing = false; A.pause(); idx = -1; mark(); }
 let errRun = 0, startAt = SEEK, lastErr = '';
 function giveUp() {
-  stop(); errRun = 0;
+  stop(); errRun = 0; revelar(Infinity);
   const t = $('#ttl'); if (t) t.textContent = 'Não consegui tocar o áudio';
   const a = $('#art'); if (a) a.textContent = 'Toque em ▶ para tentar de novo. ' + lastErr;
   toast('Não consegui tocar as prévias');
@@ -593,6 +593,10 @@ function vagas() {
   const faltam = (filling ? 10 : list.length) - c.querySelectorAll('.sl:not(.oculta)').length;
   c.insertAdjacentHTML('beforeend', '<div class="skl"></div>'.repeat(Math.max(0, faltam)));
 }
+function revelar(ate) {
+  document.querySelectorAll('.sl.oculta').forEach(c => { if (+c.dataset.i <= ate) c.classList.remove('oculta'); });
+  vagas(); deck(); mark();
+}
 function playFrom(i) {
   if (!list.length) return;
   want = -1;
@@ -612,9 +616,9 @@ function playFrom(i) {
     const d = A.duration;
     startAt = (isFinite(d) && d < SEEK + DUR + 1) ? Math.max(0, d - DUR - 0.5) : SEEK;
     try { A.currentTime = startAt; } catch (e) {}
-    A.play().catch(() => { clearTimeout(guard); if (my !== pt) return; playing = false; mark(); toast('Toque em ▶ para ouvir'); });
+    A.play().catch(() => { clearTimeout(guard); if (my !== pt) return; playing = false; revelar(i); toast('Toque em ▶ para ouvir'); });
   };
-  A.onplaying = () => { if (my === pt) { started = true; errRun = 0; clearTimeout(guard); } };
+  A.onplaying = () => { if (my === pt) { started = true; errRun = 0; clearTimeout(guard); revelar(i); } };
   A.onerror = () => {
     clearTimeout(guard); if (my !== pt) return;
     let host = ''; try { host = new URL(s.p).host; } catch (e) {}
@@ -624,8 +628,7 @@ function playFrom(i) {
   };
   A.onended = () => { if (my === pt) { clearTimeout(guard); playFrom(i + 1); } };
   if (list[i + 1]) P.src = list[i + 1].p;
-  document.querySelectorAll('.sl.oculta').forEach(c => { if (+c.dataset.i <= i) c.classList.remove('oculta'); }); // revela uma por vez
-  vagas(); deck(); mark();
+  mark();
 }
 function toggle() { if (!playing && idx === list.length - 1 && A.currentTime - startAt >= DUR - 0.1) return playFrom(0); if (playing) { playing = false; A.pause(); mark(); } else if (idx >= 0 && A.src) { playing = true; A.play().catch(() => {}); mark(); } else playFrom(0); }
 function deck() {
